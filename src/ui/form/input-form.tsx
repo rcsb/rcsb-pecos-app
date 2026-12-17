@@ -461,6 +461,9 @@ export function StructureAlignmentInput(props: {
         const sele = selection(s);
 
         const updateSelection = (entryId: string, asymId: string) => {
+            // keep an existing range (e.g. populated from URL) when the chain did not change
+            const current = selection(structure(requestCtx.state, index));
+            if (current.asym_id === asymId && current.beg_seq_id && current.end_seq_id) return;
             const next = requestCtx.copy();
             const sele = selection(structure(next, index));
             if (isValidEntryId(entryId)) {

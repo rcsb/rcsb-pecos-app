@@ -16,7 +16,7 @@ import { DataService } from './service/data-service';
 import { SearchService } from './service/search-service';
 import { FileUploadService } from './service/file-upload-service';
 import { StructureAlignmentService } from './service/alignment-service';
-import { OptionState } from './state/option';
+import { OptionState, StructureInputOption } from './state/option';
 
 export type Status = 'init' | 'loading' | 'ready' | 'error';
 export type DownloadOptions = 'structure' | 'sequence' | 'transform' | 'all' | undefined;
@@ -68,15 +68,8 @@ export class ApplicationContext {
                 const requestData = params.get(requestUrlParam)!;
                 const request = (needsDecoding) ? decodeBase64ToJson(requestData) : JSON.parse(requestData);
                 const query = new QueryRequest(request);
-                for (let i = 0; i < query.query.context.structures.length; i++) {
-                    const s = query.query.context.structures[i];
-                    if (isEntry(s)) {
-                        this.state.data.options.push('rcsb-entry', i);
-                    } else if (isUrl(s)) {
-                        this.state.data.options.push('file-url', i);
-                    }
-                }
                 this.state.data.request.push(query);
+                this.syncInputOptions(query);
             }
         } else if (params.has(requestUrlParam)) {
             // request data can be passed as URL parameter
@@ -85,6 +78,7 @@ export class ApplicationContext {
             const request = new QueryRequest(json);
             await this.addResidueRanges(request);
             this.state.data.request.push(request);
+            this.syncInputOptions(request);
             await this.align(request);
         }
     }
@@ -170,15 +164,31 @@ export class ApplicationContext {
         });
     }
 
+    /**
+     * Set the input option for each structure so the form renders the matching input type
+     *
+     * @param request alignment request
+     */
+    private syncInputOptions(request: QueryRequest) {
+        const options = request.query.context.structures.map(s =>
+            (isEntry(s)) ? 'rcsb-entry' : (isUrl(s)) ? 'file-url' : 'file-upload'
+        ) as StructureInputOption[];
+        this.state.data.options.reset(options);
+    }
+
     private async addResidueRanges(request: QueryRequest) {
+        const pending: Promise<void>[] = [];
         for (const s of request.query.context.structures) {
             if (isEntry(s)) {
                 const sele = s.selection as StructureInstanceSelection;
                 if (!sele.beg_seq_id) sele.beg_seq_id = 1;
-                if (!sele.end_seq_id) this._gql.sequenceLength(s.entry_id, sele.asym_id)
-                    .then(len => sele.end_seq_id = len);
+                if (!sele.end_seq_id) pending.push(
+                    this._gql.sequenceLength(s.entry_id, sele.asym_id)
+                        .then(len => { sele.end_seq_id = len; })
+                );
             }
         }
+        await Promise.all(pending);
     }
 
     private async processResponse(response: StructureAlignmentResponse) {
